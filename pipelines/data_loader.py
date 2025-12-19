@@ -94,15 +94,23 @@ class DataLoader:
             datasets = self.kaggle_api.dataset_list(search=query)
             
             results = []
-            for dataset in datasets[:max_results]:
-                results.append({
-                    'ref': dataset.ref,
-                    'title': dataset.title,
-                    'size': dataset.size,
-                    'download_count': dataset.downloadCount,
-                    'vote_count': dataset.voteCount,
-                    'usability_rating': dataset.usabilityRating
-                })
+            count = 0
+            for dataset in datasets:
+                if count >= max_results:
+                    break
+                try:
+                    results.append({
+                        'ref': dataset.ref,
+                        'title': dataset.title,
+                        'size': dataset.size if hasattr(dataset, 'size') else 'N/A',
+                        'download_count': dataset.downloadCount if hasattr(dataset, 'downloadCount') else 0,
+                        'vote_count': dataset.voteCount if hasattr(dataset, 'voteCount') else 0,
+                        'usability_rating': dataset.usabilityRating if hasattr(dataset, 'usabilityRating') else 0.0
+                    })
+                    count += 1
+                except Exception as item_err:
+                    print(f"Warning: Could not parse dataset: {item_err}")
+                    continue
             
             return results
         
@@ -133,25 +141,41 @@ class DataLoader:
             # Create a subdirectory for this dataset
             dataset_name = dataset_ref.split('/')[-1]
             dataset_dir = os.path.join(self.download_dir, dataset_name)
+            
+            # Remove existing directory to avoid conflicts
+            if os.path.exists(dataset_dir):
+                shutil.rmtree(dataset_dir)
+            
             os.makedirs(dataset_dir, exist_ok=True)
             
             # Download the dataset
+            print(f"Downloading {dataset_ref} to {dataset_dir}...")
             self.kaggle_api.dataset_download_files(
                 dataset_ref,
                 path=dataset_dir,
                 unzip=True
             )
             
+            print(f"Download complete. Searching for data files...")
+            
             # Find the first CSV or Excel file
             file_path = self._find_data_file(dataset_dir)
             
             if file_path:
+                print(f"Found data file: {file_path}")
                 return file_path, "Dataset downloaded successfully"
             else:
-                return None, "No CSV or Excel file found in dataset"
+                # List files for debugging
+                files_in_dir = os.listdir(dataset_dir)
+                print(f"Files in {dataset_dir}: {files_in_dir}")
+                return None, f"No CSV or Excel file found in dataset. Files: {', '.join(files_in_dir[:5])}"
         
         except Exception as e:
-            return None, f"Error downloading dataset: {str(e)}"
+            error_msg = str(e)
+            print(f"Error downloading dataset: {error_msg}")
+            import traceback
+            traceback.print_exc()
+            return None, f"Error downloading dataset: {error_msg}"
     
     def _find_data_file(self, directory: str) -> Optional[str]:
         """
